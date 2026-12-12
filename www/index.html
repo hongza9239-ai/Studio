@@ -69,9 +69,9 @@ svg.ic{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;str
 .track{display:flex;height:var(--th);margin-bottom:3px}
 .name{position:sticky;left:0;z-index:3;width:66px;flex:none;background:var(--p2);border-radius:0 8px 8px 0;display:flex;align-items:center;padding-left:5px;font-weight:700;font-size:11px}
 .name>*:first-child{width:22px;height:100%;display:flex;align-items:center;justify-content:center;color:var(--tx)}.name button{width:20px;height:100%;color:var(--mut)}.name button.off{color:#ff6b78}.name svg.ic{width:13px;height:13px}
-.lane{position:relative;flex:1;background:#222740}
+.lane{position:relative;flex:1;background:#222740;touch-action:pan-y}
 .track.hidden .clip{opacity:.3}
-.clip{position:absolute;top:0;bottom:0;border-radius:6px;overflow:hidden;white-space:nowrap;cursor:grab;touch-action:pan-x pan-y;font-size:10px;background:#2563b8}
+.clip{position:absolute;top:0;bottom:0;border-radius:6px;overflow:hidden;white-space:nowrap;cursor:grab;touch-action:pan-y;font-size:10px;background:#2563b8}
 .clip .art{position:absolute;inset:0;display:flex;pointer-events:none;background-repeat:no-repeat}
 .clip .art s{flex:1;background:center/cover;min-width:0}
 .clip .cap{position:absolute;left:4px;top:50%;transform:translateY(-50%);padding:1px 5px;border-radius:4px;background:#0006;pointer-events:none}
@@ -641,7 +641,7 @@ function draw(){
    if(sw&&(src||m?.color)){
     const f=Math.min(W/sw,H/sh)*k,dw=sw*f,dh=sh*f,sm=!ed&&c.type==='video'&&c.smart?.length,l=ed||sm?0:c.cropL/100,r=ed||sm?0:c.cropR/100,t=ed||sm?0:c.cropT/100,b=ed||sm?0:c.cropB/100;
     box=[-dw/2+dw*l,-dh/2+dh*t,dw*(1-l-r),dh*(1-t-b)];
-    if(src&&sm){box=[-W*k/2,-H*k/2,W*k,H*k];ctx.drawImage(src,...smartRect(c,sw,sh,W,H,T),...box)}else if(src)ctx.drawImage(src,sw*l,sh*t,sw*(1-l-r),sh*(1-t-b),...box);else{ctx.fillStyle=m.color;ctx.fillRect(...box)}
+    if(src&&sm){box=[-W*k/2,-H*k/2,W*k,H*k];smartDraw(c,src,sw,sh,W,H,k,u)}else if(src)ctx.drawImage(src,sw*l,sh*t,sw*(1-l-r),sh*(1-t-b),...box);else{ctx.fillStyle=m.color;ctx.fillRect(...box)}
    }
   }
   if(box){
@@ -681,20 +681,37 @@ const SM_PAN=.45;
 const smartClip=()=>{const c=selected();return c&&c.type==='video'?c:null};
 function smartEdit(c,any){return mode==='smart'&&open&&smartView==='edit'&&!studio&&!rec&&c.id===sel&&c.type==='video'&&(any||(T>=c.start&&T<c.start+c.dur))}
 function smartIdx(c,t=T){const a=c.smart||[],p=t-c.start;let i=-1;for(let j=0;j<a.length;j++)if(a[j].t<=p+1e-6)i=j;return i}
+function smartN(q){return {...q,lay:q.lay||'one',x2:q.x2??.5,y2:q.y2??.5,s2:q.s2??q.s}}
 function smartAt(c,t=T){
  const a=c.smart;if(!a||!a.length)return null;
- const i=smartIdx(c,t),p=t-c.start;if(i<0)return a[0];
- const cur=a[i];if(c.smartMove!=='pan'||i===0)return cur;
- const u=clamp((p-cur.t)/SM_PAN,0,1);if(u>=1)return cur;
- const pr=a[i-1],e=u*u*(3-2*u);
- return {x:pr.x+(cur.x-pr.x)*e,y:pr.y+(cur.y-pr.y)*e,s:pr.s+(cur.s-pr.s)*e};
+ const i=smartIdx(c,t),p=t-c.start;if(i<0)return smartN(a[0]);
+ const cur=smartN(a[i]);if(c.smartMove!=='pan'||i===0)return cur;
+ const u=clamp((p-a[i].t)/SM_PAN,0,1);if(u>=1)return cur;
+ const pr=smartN(a[i-1]),e=u*u*(3-2*u),m=(k)=>pr[k]+(cur[k]-pr[k])*e;
+ return {...cur,x:m('x'),y:m('y'),s:m('s'),x2:m('x2'),y2:m('y2'),s2:m('s2')};
 }
 function smartBoxN(pt,S,A){
  let h=clamp(pt.s,.1,1),w=h*A/S;if(w>1){w=1;h=S/A}
  const cx=clamp(pt.x,w/2,1-w/2),cy=clamp(pt.y,h/2,1-h/2);
  return {x:cx-w/2,y:cy-h/2,w,h};
 }
-function smartRect(c,sw,sh,W,H,t){const b=smartBoxN(smartAt(c,t),sw/sh,W/H);return [b.x*sw,b.y*sh,b.w*sw,b.h*sh]}
+// พื้นที่ของแต่ละช็อตบนหน้าจอ (หน่วย 0..1 ของเฟรมผลลัพธ์) ตามเลย์เอาต์
+function smartRegions(L){
+ if(L==='v2')return [[0,0,1,.5],[0,.5,1,.5]];
+ if(L==='h2')return [[0,0,.5,1],[.5,0,.5,1]];
+ if(L==='pip')return [[0,0,1,1],[.6,.6,.36,.36]];
+ return [[0,0,1,1]];
+}
+function smartDraw(c,src,sw,sh,W,H,k,u){
+ const pt=smartAt(c,T),L=pt.lay,S=sw/sh,X=-W*k/2,Y=-H*k/2,w=W*k,h=H*k;
+ const fs=[{x:pt.x,y:pt.y,s:pt.s},{x:pt.x2,y:pt.y2,s:pt.s2}];
+ smartRegions(L).forEach((r,i)=>{
+  const rx=X+r[0]*w,ry=Y+r[1]*h,rw=r[2]*w,rh=r[3]*h,b=smartBoxN(fs[i],S,rw/rh);
+  ctx.drawImage(src,b.x*sw,b.y*sh,b.w*sw,b.h*sh,rx,ry,rw,rh);
+  if(L==='pip'&&i===1){ctx.save();ctx.filter='none';ctx.strokeStyle='#fff';ctx.lineWidth=Math.max(2,3*u);ctx.strokeRect(rx,ry,rw,rh);ctx.restore()}
+ });
+ if(L==='v2'||L==='h2'){ctx.save();ctx.filter='none';ctx.fillStyle='#000';const t=Math.max(2,3*u);if(L==='v2')ctx.fillRect(X,Y+h/2-t/2,w,t);else ctx.fillRect(X+w/2-t/2,Y,t,h);ctx.restore()}
+}
 function smartShift(a,d){const r=a.map(q=>({...q,t:q.t-d})),i=r.map(q=>q.t<=0).lastIndexOf(true);return i<0?r:[{...r[i],t:0},...r.slice(i+1)]}
 function smartOverlay(c,box,W,H,u){
  if(!box)return;
@@ -702,23 +719,30 @@ function smartOverlay(c,box,W,H,u){
  const pt=smartAt(c,T);
  ctx.save();ctx.font=`700 ${Math.max(12,15*u)}px system-ui,"Noto Sans Thai",sans-serif`;ctx.textBaseline='top';
  if(!pt){ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(fx,fy+fh/2-22*u,fw,44*u);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('แตะบนภาพเพื่อเลือกจุดที่กล้องจะจับ',fx+fw/2,fy+fh/2);ctx.restore();return}
- const b=smartBoxN(pt,fw/fh,W/H),rx=fx+b.x*fw,ry=fy+b.y*fh,rw=b.w*fw,rh=b.h*fh;
- ctx.fillStyle='rgba(0,0,0,.55)';ctx.beginPath();ctx.rect(fx,fy,fw,fh);ctx.rect(rx,ry,rw,rh);ctx.fill('evenodd');
- ctx.strokeStyle='#45dcff';ctx.lineWidth=Math.max(2,3*u);ctx.strokeRect(rx,ry,rw,rh);
- const L=Math.min(rw,rh)*.18;ctx.lineWidth=Math.max(4,6*u);ctx.beginPath();
- for(const [x,y,dx,dy] of [[rx,ry,1,1],[rx+rw,ry,-1,1],[rx,ry+rh,1,-1],[rx+rw,ry+rh,-1,-1]]){ctx.moveTo(x+dx*L,y);ctx.lineTo(x,y);ctx.lineTo(x,y+dy*L)}
- ctx.stroke();
- ctx.fillStyle='#ff4fa3';
- (c.smart||[]).forEach((q,i)=>{const qb=smartBoxN(q,fw/fh,W/H);ctx.beginPath();ctx.arc(fx+(qb.x+qb.w/2)*fw,fy+(qb.y+qb.h/2)*fh,5*u+2,0,7);ctx.fill()});
- const i=smartIdx(c,T),tag='จุด '+(Math.max(i,0)+1),tw=ctx.measureText(tag).width+14*u;
- ctx.fillStyle='#45dcff';ctx.fillRect(rx,Math.max(fy,ry-24*u),tw,24*u);ctx.fillStyle='#04121f';ctx.textAlign='left';ctx.fillText(tag,rx+7*u,Math.max(fy,ry-24*u)+4*u);
+ const regs=smartRegions(pt.lay),fs=[{x:pt.x,y:pt.y,s:pt.s},{x:pt.x2,y:pt.y2,s:pt.s2}],R=[];
+ regs.forEach((r,i)=>{const b=smartBoxN(fs[i],fw/fh,(r[2]*W)/(r[3]*H));R.push([fx+b.x*fw,fy+b.y*fh,b.w*fw,b.h*fh])});
+ ctx.fillStyle='rgba(0,0,0,.55)';ctx.beginPath();ctx.rect(fx,fy,fw,fh);R.forEach(r=>ctx.rect(...r));ctx.fill('evenodd');
+ const idx=smartIdx(c,T),cols=['#45dcff','#ff4fa3'],tg=regs.length>1?smartTarget:1;
+ R.forEach(([rx,ry,rw,rh],i)=>{
+  const col=cols[i],on=i+1===tg;
+  ctx.strokeStyle=col;ctx.lineWidth=Math.max(2,(on?4:2)*u);ctx.strokeRect(rx,ry,rw,rh);
+  const L=Math.min(rw,rh)*.18;ctx.lineWidth=Math.max(4,6*u);ctx.beginPath();
+  for(const [x,y,dx,dy] of [[rx,ry,1,1],[rx+rw,ry,-1,1],[rx,ry+rh,1,-1],[rx+rw,ry+rh,-1,-1]]){ctx.moveTo(x+dx*L,y);ctx.lineTo(x,y);ctx.lineTo(x,y+dy*L)}
+  ctx.stroke();
+  const tag=(regs.length>1?`ช็อต ${i+1}`:'จุด '+(Math.max(idx,0)+1)),tw=ctx.measureText(tag).width+14*u,ty=Math.max(fy,ry-24*u);
+  ctx.fillStyle=col;ctx.fillRect(rx,ty,tw,24*u);ctx.fillStyle='#04121f';ctx.textAlign='left';ctx.fillText(tag,rx+7*u,ty+4*u);
+ });
+ ctx.fillStyle='#ffd84d';
+ (c.smart||[]).forEach(q=>{ctx.beginPath();ctx.arc(fx+clamp(q.x,0,1)*fw,fy+clamp(q.y,0,1)*fh,3*u+1.5,0,7);ctx.fill()});
  ctx.restore();
 }
+let smartTarget=1;
+function smartActive(c){const a=c.smart||[];return a[Math.max(smartIdx(c),0)]}
 function setSmart(c,x,y){
  const p=T-c.start;c.smart=c.smart||[];
  let pt=c.smart.find(q=>Math.abs(q.t-p)<.15);
- if(!pt){const a=smartAt(c,T);pt={t:+p.toFixed(2),s:a?a.s:smartSize};c.smart.push(pt);c.smart.sort((a,b)=>a.t-b.t)}
- pt.x=x;pt.y=y;
+ if(!pt){const a=smartAt(c,T);pt={t:+p.toFixed(2),x:a?a.x:.5,y:a?a.y:.5,s:a?a.s:smartSize,lay:a?a.lay:'one',x2:a?a.x2:.5,y2:a?a.y2:.5,s2:a?a.s2:smartSize};c.smart.push(pt);c.smart.sort((a,b)=>a.t-b.t)}
+ if(smartTarget===2&&(pt.lay||'one')!=='one'){pt.x2=x;pt.y2=y}else{pt.x=x;pt.y=y}
 }
 function smartPointer(e){
  const c=smartClip();if(!c)return;stop();
@@ -736,12 +760,17 @@ function smartPanel(p){
  if(!c){actions(p,[['เลือกวิดีโอแรกในไทม์ไลน์',()=>{const v=clips.find(k=>k.type==='video');if(!v)return alert('ยังไม่มีวิดีโอ ไปเพิ่มจากคลังไฟล์ก่อน');sel=v.id;seek(v.start);render()},'primary']]);return}
  if(locked(c))return p.append(el('p','hint','แทร็กนี้ถูกล็อกอยู่'));
  const row=(label,list,cur,fn)=>{p.append(el('div','hint',label));const w=el('div','chips');for(const [v,t] of list){const b=el('button',v===cur?'on':'',t);b.onclick=()=>fn(v);w.append(b)}p.append(w)};
+ const onClip=()=>T>=c.start&&T<c.start+c.dur;
+ const ensure=()=>{if(smartActive(c))return true;if(!onClip()){toast('เลื่อนเส้นเวลามาไว้บนคลิปก่อน');return false}setSmart(c,.5,.5);return true};
  row('มุมมอง',[['edit','แก้ไข (เห็นทั้งภาพ)'],['result','ดูผลลัพธ์']],smartView,v=>{smartView=v;panel()});
  row('สัดส่วนคลิป (เลือกเองทุกครั้ง)',Object.keys(BASE).map(k=>[k,k]),ratio,v=>{setRatio(v);commit();panel()});
+ const a0=smartActive(c),lay=a0?.lay||'one';
+ row('เลย์เอาต์ของช่วงนี้',[['one','เต็มจอ'],['v2','แบ่งบน-ล่าง'],['h2','แบ่งซ้าย-ขวา'],['pip','ภาพซ้อนมุม']],lay,v=>{if(!ensure())return;const a=smartActive(c);a.lay=v;if(v==='one')smartTarget=1;commit();render()});
+ if(lay!=='one')row('แตะบนภาพเพื่อกำหนดช็อตไหน',[[1,lay==='v2'?'ช็อต 1 (บน)':lay==='h2'?'ช็อต 1 (ซ้าย)':'ช็อต 1 (หลัก)'],[2,lay==='v2'?'ช็อต 2 (ล่าง)':lay==='h2'?'ช็อต 2 (ขวา)':'ช็อต 2 (ซ้อน)']],smartTarget,v=>{smartTarget=v;panel();if(!playing)draw()});
  row('การสลับ',[['cut','ตัดสลับทันที'],['pan','เลื่อนนุ่ม']],c.smartMove==='pan'?'pan':'cut',v=>{c.smartMove=v;commit();panel()});
- const act=()=>{const a=c.smart||[],i=smartIdx(c);return a[Math.max(i,0)]};
- range(p,c,'ขนาดกรอบ','_',10,100,1,{unit:'%',get:()=>Math.round((act()?.s??smartSize)*100),set:v=>{smartSize=v/100;const a=act();if(a)a.s=v/100}});
- actions(p,[['＋ จุดใหม่ที่เวลานี้',()=>{if(T<c.start||T>=c.start+c.dur)return toast('เลื่อนเส้นเวลามาไว้บนคลิปก่อน');const a=smartAt(c,T);setSmart(c,a?a.x:.5,a?a.y:.5);commit();render()},'primary'],
+ const two=()=>smartTarget===2&&(smartActive(c)?.lay||'one')!=='one';
+ range(p,c,'ขนาดกรอบ','_',10,100,1,{unit:'%',get:()=>{const a=smartActive(c);return Math.round((a?(two()?a.s2??a.s:a.s):smartSize)*100)},set:v=>{smartSize=v/100;const a=smartActive(c);if(a){if(two())a.s2=v/100;else a.s=v/100}}});
+ actions(p,[['＋ จุดใหม่ที่เวลานี้',()=>{if(!onClip())return toast('เลื่อนเส้นเวลามาไว้บนคลิปก่อน');const a=smartAt(c,T);setSmart(c,a?a.x:.5,a?a.y:.5);commit();render()},'primary'],
   ['ลบจุดนี้',()=>{const i=smartIdx(c);if(i<0&&!c.smart?.length)return;c.smart.splice(Math.max(i,0),1);commit();render()}],
   ['ล้างทั้งหมด',()=>{c.smart=[];commit();render()}]]);
  const a=c.smart||[];
@@ -795,14 +824,16 @@ function drag(e,c,d){
  const edge=e.target.tagName==='EM';
  if(sel!==c.id){if(!mouse)return;select(c);d=$(`.clip[data-id="${c.id}"]`)}
  e.preventDefault();d.setPointerCapture(e.pointerId);
- const how=edge?e.target.className:'move',x0=e.clientX,o={...c},kf0=JSON.stringify(c.kf),sm0=JSON.stringify(c.smart||[]);let moved=false,target=c.track;
+ const how=edge?e.target.className:'move';let armed=mouse||how!=='move';const x0=e.clientX,o={...c},kf0=JSON.stringify(c.kf),sm0=JSON.stringify(c.smart||[]);let moved=false,target=c.track;
  const same=clips.filter(k=>k.track===c.track&&k.id!==c.id);
  const prevEnd=Math.max(0,...same.filter(k=>k.start+k.dur<=o.start+.01).map(k=>k.start+k.dur));
  const nextStart=Math.min(Infinity,...same.filter(k=>k.start>=o.start+o.dur-.01).map(k=>k.start));
  const timed=c.type==='video'||c.type==='audio',src=timed?media[c.mediaId].dur:Infinity;
  const snap=t=>{const pts=[0,T];clips.forEach(k=>k.id!==c.id&&pts.push(k.start,k.start+k.dur));return pts.find(p=>Math.abs(p-t)*pps<7)??t};
+ let tm=0;if(!armed)tm=setTimeout(()=>{if(d.hasPointerCapture?.(e.pointerId)){armed=true;window.clipArmed=true;navigator.vibrate?.(25);d.style.filter='brightness(1.5)'}},350);
  d.onpointermove=ev=>{
-  const dx=(ev.clientX-x0)/pps;if(Math.abs(ev.clientX-x0)>3||(how==='move'&&Math.abs(ev.clientY-y0)>8))moved=true;if(!moved)return;
+  const dx=(ev.clientX-x0)/pps;if(!armed){if(Math.abs(ev.clientX-x0)>7)clearTimeout(tm);return}
+  if(Math.abs(ev.clientX-x0)>3||(how==='move'&&Math.abs(ev.clientY-y0)>8))moved=true;if(!moved)return;
   if(how==='move'){const l=laneAt(ev.clientY),ok=l&&accepts(l.dataset.track,c.type)&&!flags[l.dataset.track]?.lock;target=ok?l.dataset.track:c.track;markLane(ok&&target!==c.track?l:null);
    d.style.transform=`translateY(${ok?l.getBoundingClientRect().top-d.parentNode.getBoundingClientRect().top:0}px)`}
   if(how==='move'){let s=snap(o.start+dx);if(s===o.start+dx)s=snap(s+c.dur)-c.dur;c.start=Math.max(0,s)}
@@ -811,13 +842,25 @@ function drag(e,c,d){
    c.start=s;c.dur=o.start+o.dur-s;if(timed)c.in=o.in+(s-o.start)*o.speed;c.kf=JSON.parse(kf0||'{}');shiftKf(c,s-o.start);if(c.smart)c.smart=smartShift(JSON.parse(sm0),s-o.start)}
   position(d,c);
  };
- d.onpointerup=d.onpointercancel=()=>{d.onpointermove=d.onpointerup=d.onpointercancel=null;
+ d.onpointerup=d.onpointercancel=()=>{clearTimeout(tm);window.clipArmed=false;d.style.filter='';d.onpointermove=d.onpointerup=d.onpointercancel=null;
   markLane(null);
   if(moved){if(how==='move'){
     if(target!==c.track){if(target==='O'&&c.scale===100)c.scale=45;else if(target==='V'&&c.scale===45)c.scale=100;c.track=target}
     c.start=freeStart(c,c.start)}
    commit();render()}};
 }
+// ลากนิ้วซ้าย-ขวาบนไทม์ไลน์ = เลื่อนดูวิดีโอ (เส้นเวลาเลื่อนตามนิ้ว)
+$('#scroll').addEventListener('pointerdown',e=>{
+ if(e.pointerType==='mouse'||e.target.closest('#ruler,.name,em')||!P)return;
+ const sc=$('#scroll'),x0=e.clientX,y0=e.clientY,T0=T,sl0=sc.scrollLeft,id=e.pointerId;let on=false;
+ const mv=ev=>{
+  if(ev.pointerId!==id)return;const dx=ev.clientX-x0;
+  if(!on){if(Math.abs(dx)<7||Math.abs(dx)<Math.abs(ev.clientY-y0)||window.clipArmed)return;on=true;stop();try{sc.setPointerCapture(id)}catch(_){}}
+  seek(T0-dx/pps);sc.scrollLeft=sl0-dx;live();
+ };
+ const up=ev=>{if(ev.pointerId!==id)return;sc.removeEventListener('pointermove',mv);sc.removeEventListener('pointerup',up);sc.removeEventListener('pointercancel',up);window.clipArmed=false;if(on)panel()};
+ sc.addEventListener('pointermove',mv);sc.addEventListener('pointerup',up);sc.addEventListener('pointercancel',up);
+});
 $('#ruler').onpointerdown=e=>{
  const r=$('#ruler');stop();r.setPointerCapture(e.pointerId);
  const go=ev=>{seek((ev.clientX-r.getBoundingClientRect().left)/pps);live()};
