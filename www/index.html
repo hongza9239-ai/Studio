@@ -128,11 +128,16 @@ svg.ic{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;str
 .grade .row{grid-template-columns:62px minmax(30px,1fr) 36px 22px}
 .mixer{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center}
 .strip{display:flex;flex-direction:column;align-items:center;gap:6px;background:var(--p2);border-radius:12px;padding:8px 2px}
-.strip .f{display:flex;gap:7px;height:120px}
+.strip .f{display:flex;gap:6px;align-items:stretch;height:clamp(100px,36vh,200px)}
 .meter{width:9px;height:100%;background:#12152a;border-radius:5px;position:relative;overflow:hidden}
 .meter b{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(0deg,#25e0a8,#ffe156 80%,#ff6b78)}
 .meter.m{height:100%;background:#12152a}
-.strip input{writing-mode:vertical-lr;direction:rtl;width:24px;height:120px;accent-color:var(--ac)}
+.fader{position:relative;width:38px;height:100%;touch-action:none;cursor:pointer;outline:none;flex:none}
+.fader:before{content:"";position:absolute;left:50%;top:0;bottom:0;width:10px;margin-left:-5px;border-radius:6px;background:#12152a}
+.fader i{position:absolute;left:50%;width:10px;margin-left:-5px;border-radius:6px;background:linear-gradient(0deg,#3fe0f5,#9b7bff)}
+.fader b{position:absolute;left:50%;width:30px;height:30px;margin-left:-15px;border-radius:50%;background:#fff;border:6px solid var(--ac);box-sizing:border-box;box-shadow:0 2px 8px #0008}
+.fader:focus-visible b{outline:2px solid #fff}
+.fader.mid:after{content:"";position:absolute;left:5px;right:5px;top:50%;height:1px;background:#8f98ad66}
 .switch{display:flex;align-items:center;justify-content:space-between;padding:10px 2px;border-top:1px solid var(--line);margin-top:8px}
 .switch input{appearance:none;-webkit-appearance:none;width:42px;height:23px;border-radius:20px;background:var(--p2);position:relative;flex:none}
 .switch input:checked{background:var(--grad)}
@@ -149,7 +154,7 @@ svg.ic{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;str
 #wave b{position:absolute;top:0;bottom:0;width:2px;background:#fff}
 .eq{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;text-align:center;font-size:10px;color:var(--mut)}
 .eq label{display:flex;flex-direction:column;align-items:center;gap:4px}
-.eq input{writing-mode:vertical-lr;direction:rtl;width:24px;height:120px;accent-color:var(--ac)}
+.eq .fader{height:clamp(110px,34vh,190px)}
 .form{display:grid;grid-template-columns:auto 1fr;gap:10px 14px;align-items:center;margin-bottom:14px}
 .form .field{margin:0}
 #dov{width:100%;padding:14px;font-size:14px;border-radius:14px;background:var(--grad2)}
@@ -183,7 +188,6 @@ progress{width:100%;accent-color:var(--ac);margin:8px 0;height:10px}
  #smain{flex-direction:row;padding:0 8px 6px}
  #sview{flex:0 0 40%;padding:0}
  #spanel{border-radius:14px}
- .strip .f,.strip input{height:100px}
 }
 #transport .lsonly{display:none}
 @media (orientation:landscape){#transport .lsonly{display:inline-flex}}
@@ -921,13 +925,27 @@ function curveEditor(p,c){
   go(e);w.onpointermove=go;w.onpointerup=w.onpointercancel=()=>{w.onpointermove=null;commit()}};
  paint();
 }
+// แถบเลื่อนแนวตั้งที่ลากด้วยนิ้วได้จริง (แทน input range แนวตั้งซึ่งบนบางเครื่องลากไม่ได้)
+function fader(min,max,value,{step=1,mid=false,onInput,onChange,label}={}){
+ const w=el('div','fader'+(mid?' mid':'')),fill=el('i'),th=el('b');w.append(fill,th);
+ w.tabIndex=0;w.setAttribute('role','slider');if(label)w.setAttribute('aria-label',label);
+ w.setAttribute('aria-valuemin',min);w.setAttribute('aria-valuemax',max);
+ let v=value;
+ const set=x=>{v=clamp(Math.round(x/step)*step,min,max);const p=(v-min)/(max-min),a=mid?Math.min(p,(0-min)/(max-min)):0,b=mid?Math.max(p,(0-min)/(max-min)):p;
+  fill.style.bottom=`calc((100% - 30px) * ${a} + 15px)`;fill.style.height=`calc((100% - 30px) * ${b-a})`;th.style.bottom=`calc((100% - 30px) * ${p})`;w.setAttribute('aria-valuenow',v)};
+ const pad=15,at=e=>{const r=w.getBoundingClientRect(),h=Math.max(1,r.height-pad*2);return min+(1-clamp((e.clientY-r.top-pad)/h,0,1))*(max-min)};
+ w.onpointerdown=e=>{e.preventDefault();w.setPointerCapture(e.pointerId);w.focus({preventScroll:true});set(at(e));onInput?.(v);
+  w.onpointermove=ev=>{set(at(ev));onInput?.(v)};w.onpointerup=w.onpointercancel=()=>{w.onpointermove=null;onChange?.(v)}};
+ w.onkeydown=e=>{const d={ArrowUp:1,ArrowRight:1,ArrowDown:-1,ArrowLeft:-1}[e.key];if(!d)return;e.preventDefault();set(v+d*step*(e.shiftKey?5:1));onInput?.(v);onChange?.(v)};
+ w.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+ set(value);return w;
+}
 function mixer(p){
  const box=el('div','mixer');
  for(const [k,name,icon] of [['V','V1','cam'],['O','V2','image'],['A','Music','audio'],['master','Master','mixer']]){
-  const s=el('div','strip'),f=el('div','f'),m=el('div','meter'),b=el('b'),i=el('input'),o=el('span','',Math.round(busVol(k)*100)+'%');
+  const s=el('div','strip'),f=el('div','f'),m=el('div','meter'),b=el('b'),o=el('span','',Math.round(busVol(k)*100)+'%');
   const ic=el('span');ic.innerHTML=svg(icon);b.dataset.k=k;m.append(b);
-  Object.assign(i,{type:'range',min:0,max:150,value:busVol(k)*100});i.setAttribute('aria-label',name);
-  i.oninput=()=>{flags[k]={...flags[k],vol:+i.value};o.textContent=i.value+'%'};i.onchange=()=>commit();
+  const i=fader(0,150,Math.round(busVol(k)*100),{label:name,onInput:v=>{flags[k]={...flags[k],vol:v};o.textContent=v+'%'},onChange:()=>commit()});
   f.append(m,i);s.append(ic,f,o,el('small','',name));box.append(s);
  }
  p.append(box);
@@ -940,8 +958,9 @@ function audioPanel(p,c){
   if(stab===1){range(p,c,'Volume','volume',0,200,1,{unit:'%'});range(p,c,'Fade in','fadeIn',0,3,.1,{unit:' s'});range(p,c,'Fade out','fadeOut',0,3,.1,{unit:' s'});reset(p,c,['volume','fadeIn','fadeOut'])}
   else if(stab===2){
    const eq=el('div','eq');
-   EQF.forEach((h,i)=>{const l=el('label'),r=el('input'),o=el('span','',String(c.eq[i]));Object.assign(r,{type:'range',min:-12,max:12,step:1,value:c.eq[i]});
-    r.oninput=()=>{c.eq=c.eq.map((v,k)=>k===i?+r.value:v);o.textContent=r.value};r.onchange=()=>commit();l.append(o,r,el('span','',h<1000?h:h/1000+'k'));eq.append(l)});
+   EQF.forEach((h,i)=>{const l=el('label'),o=el('span','',String(c.eq[i]));
+    const r=fader(-12,12,c.eq[i],{mid:true,label:h+' Hz',onInput:v=>{c.eq=c.eq.map((x,k)=>k===i?v:x);o.textContent=v},onChange:()=>commit()});
+    l.append(o,r,el('span','',h<1000?h:h/1000+'k'));eq.append(l)});
    p.append(eq);reset(p,c,['eq']);
   }else{
    actions(p,[[c.comp?'Compressor: เปิด':'Compressor: ปิด',()=>{c.comp=!c.comp;commit();studioPanel()},c.comp?'on':'']]);
@@ -962,7 +981,9 @@ function exportPanel(p){
  const fps=sel_('FPS',[['30',30],['60',60],['24',24]]);fps.id='fps';
  const br=sel_('Bitrate',[['Auto',1],['สูง',1.6],['ประหยัด',.5]]);br.id='br';
  const b=el('button','primary','Export Video');b.id='dov';b.onclick=()=>exportVideo(+r.value,+fps.value,f.value,+br.value);
- p.append(form,b,el('p','hint','ใช้เวลาเท่าความยาววิดีโอ ถ้าเครื่องช้า 4K อาจกระตุก ให้เลือก 1080p'));
+ p.append(form,b);
+ if(canShare()){const sh=el('button','btn','แชร์ไฟล์ล่าสุด: '+lastExport.name);sh.style.cssText='width:100%;margin-top:8px';sh.onclick=shareLast;p.append(sh)}
+ p.append(el('p','hint','ใช้เวลาเท่าความยาววิดีโอ ถ้าเครื่องช้า 4K อาจกระตุก ให้เลือก 1080p'));
  if(ok.length&&!ok.includes('MP4'))p.append(el('p','hint','เบราว์เซอร์นี้ส่งออกได้เฉพาะ WebM'));
 }
 
@@ -1006,9 +1027,25 @@ async function writeNative(fs,blob,path,directory){
  for(let i=step;i<blob.size;i+=step)await fs.appendFile({path,directory,data:await base64(blob.slice(i,i+step))});
  return (await fs.getUri({path,directory})).uri;
 }
+let lastExport=null;
+const canShare=()=>!!(lastExport&&(native()||(lastExport.file&&navigator.canShare?.({files:[lastExport.file]}))));
+async function shareLast(){
+ const x=lastExport;if(!x)return toast('ยังไม่มีไฟล์ที่ส่งออก');
+ try{
+  if(native())await native().Share.share({title:x.name,dialogTitle:'แชร์วิดีโอ',files:[x.uri]});
+  else await navigator.share({files:[x.file],title:x.name});
+ }catch(e){if(e?.name!=='AbortError'&&!/cancel/i.test(e?.message||''))toast('แชร์ไม่สำเร็จ')}
+}
 async function saveVideo(blob,name){
  const app=native();
- if(!app){const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);return toast('ส่งออกเสร็จแล้ว')}
+ if(!app){
+  lastExport={name,file:new File([blob],name,{type:blob.type})};
+  if(studio==='export')studioPanel();
+  const a=el('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+  if(!canShare())return toast('ส่งออกเสร็จแล้ว');
+  const b=modal('ส่งออกเสร็จแล้ว');b.append(el('p','hint','ดาวน์โหลดไฟล์แล้ว หรือกดแชร์เพื่อส่งต่อ'));
+  return buttons(b,[['ปิด',closeModal],['แชร์',()=>{closeModal();shareLast()},'primary']]);
+ }
  modal('กำลังบันทึกไฟล์…');
  const file=name.replace(/(\.\w+)$/,'-'+Date.now().toString(36)+'$1');
  let uri,where='Documents/Studio/'+file;
@@ -1017,9 +1054,11 @@ async function saveVideo(blob,name){
   try{uri=await writeNative(app.Filesystem,blob,file,'CACHE');where=''}
   catch(err){closeModal();return alert('บันทึกวิดีโอไม่สำเร็จ พื้นที่ในเครื่องอาจเต็ม')}
  }
+ lastExport={uri,name:file};
+ if(studio==='export')studioPanel();
  const b=modal('ส่งออกเสร็จแล้ว');
  b.append(el('p','hint',where?'บันทึกไว้ที่ '+where:'ยังบันทึกลงเครื่องไม่ได้ กด "แชร์ / บันทึก" เพื่อเก็บไฟล์'));
- buttons(b,[['ปิด',closeModal],['แชร์ / บันทึก',()=>app.Share.share({files:[uri]}).catch(()=>{}),'primary']]);
+ buttons(b,[['ปิด',closeModal],['แชร์ไฟล์',()=>{closeModal();shareLast()},'primary']]);
 }
 // ปุ่มย้อนกลับของ Android
 function backPressed(){
