@@ -13,3 +13,9 @@
 
 ## iOS
 ต้องมี Mac + Xcode: `npm i @capacitor/ios && npx cap add ios && npx cap open ios`
+
+## คีย์เซ็นแอป (ถาวร)
+- ไฟล์ `signing/debug.keystore` (alias `androiddebugkey`, รหัสผ่าน `android`) ใช้เซ็นทุกรุ่น หมดอายุปี 2054
+- ลายนิ้วมือ SHA-256: `60:D3:41:0C:81:DF:15:1A:BC:98:67:75:4A:9A:3C:94:61:2D:F2:FA:B3:45:2C:6B:E4:4C:6F:BD:A4:53:E7:FC`
+- ดูได้ในหน้า Actions > รอบที่รัน > Summary หัวข้อ "Signing key" ต้องเป็นค่านี้ทุกครั้ง
+- สำรองไฟล์คีย์ไว้ อย่าให้หาย
