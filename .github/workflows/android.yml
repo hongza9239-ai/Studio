@@ -1,18 +1,27 @@
 name: Build APK
+
+# ทำงานเมื่อ:
+#   1) push เข้า main  -> build APK เก็บไว้ที่หน้า Actions (ไว้ทดสอบ)
+#   2) push tag เช่น v1.0.3 (สร้าง Release ใหม่บนเว็บ) -> build แล้วแนบ Studio.apk เข้า Release ให้เอง
+#   3) ปุ่ม Run workflow
+# เลขเวอร์ชันในแอปมาจากชื่อ tag (v1.0.3 -> 1.0.3)
 on:
   push:
-  release:
-    types: [published]
+    branches: [main, master]
+    paths-ignore: ['*.zip']
+    tags: ['v*', 'V*']
   workflow_dispatch:
+
 permissions:
   contents: write
+
 jobs:
   apk:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: ใช้ไฟล์จาก update.zip (ถ้ามี)
-        run: if [ -f update.zip ]; then unzip -o update.zip -x '.github/*'; fi
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -20,6 +29,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - name: Set version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then VN="${GITHUB_REF_NAME#[vV]}"
+          else TAG=$(git describe --tags --abbrev=0 2>/dev/null || true); VN="${TAG#[vV]}"; fi
+          echo "VERSION_NAME=${VN:-1.0.0}" >> "$GITHUB_ENV"
       - run: npm install
       - run: npx cap add android
       - name: Icon, version, permissions and signing key
@@ -31,8 +45,14 @@ jobs:
         with:
           name: Studio-apk
           path: Studio.apk
-      - name: แนบ APK เข้า Release (เมื่อกด Publish release)
-        if: github.event_name == 'release'
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" Studio.apk --clobber
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" Studio.apk --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" Studio.apk --generate-notes --title "Studio $GITHUB_REF_NAME"
+          fi
+concurrency: 
