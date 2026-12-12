@@ -55,4 +55,3 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" Studio.apk --generate-notes --title "Studio $GITHUB_REF_NAME"
           fi
-concurrency: 
