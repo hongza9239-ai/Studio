@@ -79,6 +79,7 @@ svg.ic{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;str
 .clip.sel{outline:2px solid #fff;outline-offset:-2px;touch-action:none;z-index:2}
 .clip.sel em{position:absolute;top:0;bottom:0;width:13px;background:#fff;cursor:ew-resize;touch-action:none}
 .clip em.l{left:0}.clip em.r{right:0}
+.clip u.sm{background:#ff4fa3;bottom:auto;top:2px;border-radius:50%;transform:none}
 .clip u{position:absolute;bottom:2px;width:6px;height:6px;margin-left:-3px;background:#ffd84d;transform:rotate(45deg);pointer-events:none}
 #head{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;z-index:2;pointer-events:none}
 #head:before{content:"";position:sticky;top:0;display:block;width:11px;height:15px;margin-left:-4.5px;background:#fff;border-radius:3px 3px 7px 7px}
@@ -301,6 +302,7 @@ const I={
  vol:'<path d="M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 010 6"/>',
  check:'<path d="M5 12l5 5L20 7"/>',cam:'<path d="M3 7h12v10H3zM15 11l6-4v10l-6-4"/>',mixer:'<path d="M6 4v16M12 4v16M18 4v16M3 9h6M9 15h6M15 8h6"/>',
  save:'<path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/>',image:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="9" r="2"/><path d="M5 19l5-6 4 4 2-2 4 4"/>',home:'<path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',
+ smart:'<path d="M4 9V5h4M16 5h4v4M20 15v4h-4M8 19H4v-4"/><circle cx="12" cy="12" r="2.5"/>',
  more:'<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
  phone:'<rect x="2" y="7" width="20" height="10" rx="2"/><path d="M18 11v2M7 3a9 9 0 019 0l-1-2M17 21a9 9 0 01-9 0l1 2"/>'
 };
@@ -613,6 +615,7 @@ function tone(c){
  return `url(#${id}) `;
 }
 function draw(){
+ smartFrame=null;
  const W=cv.width,H=cv.height,u=Math.min(W,H)/720;
  ctx.setTransform(1,0,0,1,0,0);ctx.filter='none';ctx.globalAlpha=1;ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
  for(const tr of ['V','O','T'])for(const c of clips){
@@ -620,12 +623,13 @@ function draw(){
   const p=T-c.start,q=1-clamp(p/.6,0,1);let ax=0,ay=0,as=1,aa=1;
   if(c.anim==='slideL')ax=-q*q;else if(c.anim==='slideU')ay=q*q;else if(c.anim==='zoom')as=1-.6*q*q;else if(c.anim==='kenburns')as=1+.15*p/c.dur;
   if(c.anim!=='none'&&c.anim!=='kenburns')aa=clamp(p/.3,0,1);
+  const ed=smartEdit(c);
   ctx.save();
   ctx.globalAlpha=val(c,'opacity')/100*fade(c,T)*aa;
-  ctx.translate(W/2+(val(c,'x')/100+ax)*W,H/2+(val(c,'y')/100+ay)*H);ctx.rotate(val(c,'rot')*Math.PI/180);
+  ctx.translate(ed?W/2:W/2+(val(c,'x')/100+ax)*W,ed?H/2:H/2+(val(c,'y')/100+ay)*H);ctx.rotate(ed?0:val(c,'rot')*Math.PI/180);
   const warm=val(c,'warm'),filter=tone({...c,exp:val(c,'exp'),contrast:val(c,'contrast')})+`brightness(${c.bright}%) saturate(${val(c,'sat')}%) hue-rotate(${c.hue}deg) blur(${c.blur*u}px) ${PRESET[c.preset]||''}`;
   ctx.filter=filter;
-  const k=val(c,'scale')/100*as;
+  const k=ed?1:val(c,'scale')/100*as;
   let box=null;
   if(c.type==='text'){
    const fs=c.size*k*u;ctx.font=`700 ${fs}px system-ui,"Noto Sans Thai",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';
@@ -635,9 +639,9 @@ function draw(){
    const m=media[c.mediaId],src=m?.type==='color'?null:element(c)?.el;
    const sw=src?(src.videoWidth||src.naturalWidth):W,sh=src?(src.videoHeight||src.naturalHeight):H;
    if(sw&&(src||m?.color)){
-    const f=Math.min(W/sw,H/sh)*k,dw=sw*f,dh=sh*f,l=c.cropL/100,r=c.cropR/100,t=c.cropT/100,b=c.cropB/100;
+    const f=Math.min(W/sw,H/sh)*k,dw=sw*f,dh=sh*f,sm=!ed&&c.type==='video'&&c.smart?.length,l=ed||sm?0:c.cropL/100,r=ed||sm?0:c.cropR/100,t=ed||sm?0:c.cropT/100,b=ed||sm?0:c.cropB/100;
     box=[-dw/2+dw*l,-dh/2+dh*t,dw*(1-l-r),dh*(1-t-b)];
-    if(src)ctx.drawImage(src,sw*l,sh*t,sw*(1-l-r),sh*(1-t-b),...box);else{ctx.fillStyle=m.color;ctx.fillRect(...box)}
+    if(src&&sm){box=[-W*k/2,-H*k/2,W*k,H*k];ctx.drawImage(src,...smartRect(c,sw,sh,W,H,T),...box)}else if(src)ctx.drawImage(src,sw*l,sh*t,sw*(1-l-r),sh*(1-t-b),...box);else{ctx.fillStyle=m.color;ctx.fillRect(...box)}
    }
   }
   if(box){
@@ -647,6 +651,7 @@ function draw(){
    if(c.vignette){const rad=Math.hypot(box[2],box[3])/2,cx=box[0]+box[2]/2,cy=box[1]+box[3]/2,g=ctx.createRadialGradient(cx,cy,rad*.4,cx,cy,rad);g.addColorStop(0,'#0000');g.addColorStop(1,`rgba(0,0,0,${c.vignette/100})`);ctx.fillStyle=g;ctx.fillRect(...box)}
   }
   ctx.restore();
+  if(ed)smartOverlay(c,box,W,H,u);
  }
 }
 function loop(now){
@@ -668,6 +673,81 @@ function loop(now){
 }
 function head(){$('#head').style.left=NW+T*pps+'px';const f=s=>tc(s).slice(3),h=`<b>${f(T)}</b> / ${f(total())}`;if($('#time').innerHTML!==h)$('#time').innerHTML=h}
 function follow(){const s=$('#scroll'),x=NW+T*pps;if(x>s.scrollLeft+s.clientWidth-30||x<s.scrollLeft+NW)s.scrollLeft=x-NW-40}
+
+
+/* ---------- โหมดอัจฉริยะ (ตามจุดโฟกัส) ---------- */
+let smartView='edit',smartFrame=null,smartSize=.7;
+const SM_PAN=.45;
+const smartClip=()=>{const c=selected();return c&&c.type==='video'?c:null};
+function smartEdit(c,any){return mode==='smart'&&open&&smartView==='edit'&&!studio&&!rec&&c.id===sel&&c.type==='video'&&(any||(T>=c.start&&T<c.start+c.dur))}
+function smartIdx(c,t=T){const a=c.smart||[],p=t-c.start;let i=-1;for(let j=0;j<a.length;j++)if(a[j].t<=p+1e-6)i=j;return i}
+function smartAt(c,t=T){
+ const a=c.smart;if(!a||!a.length)return null;
+ const i=smartIdx(c,t),p=t-c.start;if(i<0)return a[0];
+ const cur=a[i];if(c.smartMove!=='pan'||i===0)return cur;
+ const u=clamp((p-cur.t)/SM_PAN,0,1);if(u>=1)return cur;
+ const pr=a[i-1],e=u*u*(3-2*u);
+ return {x:pr.x+(cur.x-pr.x)*e,y:pr.y+(cur.y-pr.y)*e,s:pr.s+(cur.s-pr.s)*e};
+}
+function smartBoxN(pt,S,A){
+ let h=clamp(pt.s,.1,1),w=h*A/S;if(w>1){w=1;h=S/A}
+ const cx=clamp(pt.x,w/2,1-w/2),cy=clamp(pt.y,h/2,1-h/2);
+ return {x:cx-w/2,y:cy-h/2,w,h};
+}
+function smartRect(c,sw,sh,W,H,t){const b=smartBoxN(smartAt(c,t),sw/sh,W/H);return [b.x*sw,b.y*sh,b.w*sw,b.h*sh]}
+function smartShift(a,d){const r=a.map(q=>({...q,t:q.t-d})),i=r.map(q=>q.t<=0).lastIndexOf(true);return i<0?r:[{...r[i],t:0},...r.slice(i+1)]}
+function smartOverlay(c,box,W,H,u){
+ if(!box)return;
+ const fx=W/2+box[0],fy=H/2+box[1],fw=box[2],fh=box[3];smartFrame={fx,fy,fw,fh};
+ const pt=smartAt(c,T);
+ ctx.save();ctx.font=`700 ${Math.max(12,15*u)}px system-ui,"Noto Sans Thai",sans-serif`;ctx.textBaseline='top';
+ if(!pt){ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(fx,fy+fh/2-22*u,fw,44*u);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('แตะบนภาพเพื่อเลือกจุดที่กล้องจะจับ',fx+fw/2,fy+fh/2);ctx.restore();return}
+ const b=smartBoxN(pt,fw/fh,W/H),rx=fx+b.x*fw,ry=fy+b.y*fh,rw=b.w*fw,rh=b.h*fh;
+ ctx.fillStyle='rgba(0,0,0,.55)';ctx.beginPath();ctx.rect(fx,fy,fw,fh);ctx.rect(rx,ry,rw,rh);ctx.fill('evenodd');
+ ctx.strokeStyle='#45dcff';ctx.lineWidth=Math.max(2,3*u);ctx.strokeRect(rx,ry,rw,rh);
+ const L=Math.min(rw,rh)*.18;ctx.lineWidth=Math.max(4,6*u);ctx.beginPath();
+ for(const [x,y,dx,dy] of [[rx,ry,1,1],[rx+rw,ry,-1,1],[rx,ry+rh,1,-1],[rx+rw,ry+rh,-1,-1]]){ctx.moveTo(x+dx*L,y);ctx.lineTo(x,y);ctx.lineTo(x,y+dy*L)}
+ ctx.stroke();
+ ctx.fillStyle='#ff4fa3';
+ (c.smart||[]).forEach((q,i)=>{const qb=smartBoxN(q,fw/fh,W/H);ctx.beginPath();ctx.arc(fx+(qb.x+qb.w/2)*fw,fy+(qb.y+qb.h/2)*fh,5*u+2,0,7);ctx.fill()});
+ const i=smartIdx(c,T),tag='จุด '+(Math.max(i,0)+1),tw=ctx.measureText(tag).width+14*u;
+ ctx.fillStyle='#45dcff';ctx.fillRect(rx,Math.max(fy,ry-24*u),tw,24*u);ctx.fillStyle='#04121f';ctx.textAlign='left';ctx.fillText(tag,rx+7*u,Math.max(fy,ry-24*u)+4*u);
+ ctx.restore();
+}
+function setSmart(c,x,y){
+ const p=T-c.start;c.smart=c.smart||[];
+ let pt=c.smart.find(q=>Math.abs(q.t-p)<.15);
+ if(!pt){const a=smartAt(c,T);pt={t:+p.toFixed(2),s:a?a.s:smartSize};c.smart.push(pt);c.smart.sort((a,b)=>a.t-b.t)}
+ pt.x=x;pt.y=y;
+}
+function smartPointer(e){
+ const c=smartClip();if(!c)return;stop();
+ if(T<c.start||T>=c.start+c.dur){toast('เลื่อนเส้นเวลามาไว้บนคลิปวิดีโอก่อน');return}
+ if(!smartFrame)return;
+ cv.setPointerCapture(e.pointerId);
+ const set=ev=>{const r=cv.getBoundingClientRect(),F=smartFrame;if(!F)return;
+  setSmart(c,clamp(((ev.clientX-r.left)*cv.width/r.width-F.fx)/F.fw,0,1),clamp(((ev.clientY-r.top)*cv.height/r.height-F.fy)/F.fh,0,1))};
+ set(e);cv.onpointermove=set;
+ cv.onpointerup=cv.onpointercancel=()=>{cv.onpointermove=null;commit();render()};
+}
+function smartPanel(p){
+ const c=smartClip();
+ p.append(el('p','hint','เลื่อนเส้นเวลาไปตรงที่ต้องการ แล้วแตะคนหรือจุดบนภาพ กรอบจะย้ายไปจับตรงนั้นตั้งแต่เวลานั้นเป็นต้นไป แตะอีกจุดที่เวลาถัดไปเพื่อสลับ'));
+ if(!c){actions(p,[['เลือกวิดีโอแรกในไทม์ไลน์',()=>{const v=clips.find(k=>k.type==='video');if(!v)return alert('ยังไม่มีวิดีโอ ไปเพิ่มจากคลังไฟล์ก่อน');sel=v.id;seek(v.start);render()},'primary']]);return}
+ if(locked(c))return p.append(el('p','hint','แทร็กนี้ถูกล็อกอยู่'));
+ const row=(label,list,cur,fn)=>{p.append(el('div','hint',label));const w=el('div','chips');for(const [v,t] of list){const b=el('button',v===cur?'on':'',t);b.onclick=()=>fn(v);w.append(b)}p.append(w)};
+ row('มุมมอง',[['edit','แก้ไข (เห็นทั้งภาพ)'],['result','ดูผลลัพธ์']],smartView,v=>{smartView=v;panel()});
+ row('สัดส่วนคลิป (เลือกเองทุกครั้ง)',Object.keys(BASE).map(k=>[k,k]),ratio,v=>{setRatio(v);commit();panel()});
+ row('การสลับ',[['cut','ตัดสลับทันที'],['pan','เลื่อนนุ่ม']],c.smartMove==='pan'?'pan':'cut',v=>{c.smartMove=v;commit();panel()});
+ const act=()=>{const a=c.smart||[],i=smartIdx(c);return a[Math.max(i,0)]};
+ range(p,c,'ขนาดกรอบ','_',10,100,1,{unit:'%',get:()=>Math.round((act()?.s??smartSize)*100),set:v=>{smartSize=v/100;const a=act();if(a)a.s=v/100}});
+ actions(p,[['＋ จุดใหม่ที่เวลานี้',()=>{if(T<c.start||T>=c.start+c.dur)return toast('เลื่อนเส้นเวลามาไว้บนคลิปก่อน');const a=smartAt(c,T);setSmart(c,a?a.x:.5,a?a.y:.5);commit();render()},'primary'],
+  ['ลบจุดนี้',()=>{const i=smartIdx(c);if(i<0&&!c.smart?.length)return;c.smart.splice(Math.max(i,0),1);commit();render()}],
+  ['ล้างทั้งหมด',()=>{c.smart=[];commit();render()}]]);
+ const a=c.smart||[];
+ if(a.length){p.append(el('div','hint','จุดโฟกัส (แตะเพื่อไปที่จุดนั้น)'));const w=el('div','chips'),cur=smartIdx(c);
+  a.forEach((q,i)=>{const b=el('button',i===Math.max(cur,0)?'on':'',`${i+1} · ${tc(c.start+q.t).slice(3,8)}`);b.onclick=()=>{stop();seek(c.start+q.t+.01);follow();panel()};w.append(b)});p.append(w)}
+}
 
 /* ---------- ไทม์ไลน์ ---------- */
 function fit(){const w=$('#scroll').clientWidth-NW-20,t=total();if(t&&w>0){pps=clamp(w/t,4,80);$('#scroll').scrollLeft=0;render()}}
@@ -696,6 +776,7 @@ function render(){
    const cap=el('span','cap',c.type==='text'?c.text:m?.name||'');
    d.append(art,cap);
    for(const k in c.kf)for(const p of c.kf[k])if(p.t>=0&&p.t<=c.dur){const u=el('u');u.style.left=p.t*pps+'px';d.append(u)}
+   for(const q of c.smart||[])if(q.t>=0&&q.t<=c.dur){const u=el('u','sm');u.style.left=q.t*pps+'px';d.append(u)}
    if(!f.lock)d.append(el('em','l'),el('em','r'));
    position(d,c);
    d.onpointerdown=e=>drag(e,c,d);
@@ -714,7 +795,7 @@ function drag(e,c,d){
  const edge=e.target.tagName==='EM';
  if(sel!==c.id){if(!mouse)return;select(c);d=$(`.clip[data-id="${c.id}"]`)}
  e.preventDefault();d.setPointerCapture(e.pointerId);
- const how=edge?e.target.className:'move',x0=e.clientX,o={...c},kf0=JSON.stringify(c.kf);let moved=false,target=c.track;
+ const how=edge?e.target.className:'move',x0=e.clientX,o={...c},kf0=JSON.stringify(c.kf),sm0=JSON.stringify(c.smart||[]);let moved=false,target=c.track;
  const same=clips.filter(k=>k.track===c.track&&k.id!==c.id);
  const prevEnd=Math.max(0,...same.filter(k=>k.start+k.dur<=o.start+.01).map(k=>k.start+k.dur));
  const nextStart=Math.min(Infinity,...same.filter(k=>k.start>=o.start+o.dur-.01).map(k=>k.start));
@@ -727,7 +808,7 @@ function drag(e,c,d){
   if(how==='move'){let s=snap(o.start+dx);if(s===o.start+dx)s=snap(s+c.dur)-c.dur;c.start=Math.max(0,s)}
   else if(how==='r')c.dur=clamp(snap(o.start+o.dur+dx)-o.start,.1,Math.min((src-o.in)/o.speed,nextStart-o.start));
   else{const min=Math.max(prevEnd,timed?o.start-o.in/o.speed:0),s=clamp(snap(o.start+dx),min,o.start+o.dur-.1);
-   c.start=s;c.dur=o.start+o.dur-s;if(timed)c.in=o.in+(s-o.start)*o.speed;c.kf=JSON.parse(kf0||'{}');shiftKf(c,s-o.start)}
+   c.start=s;c.dur=o.start+o.dur-s;if(timed)c.in=o.in+(s-o.start)*o.speed;c.kf=JSON.parse(kf0||'{}');shiftKf(c,s-o.start);if(c.smart)c.smart=smartShift(JSON.parse(sm0),s-o.start)}
   position(d,c);
  };
  d.onpointerup=d.onpointercancel=()=>{d.onpointermove=d.onpointerup=d.onpointercancel=null;
@@ -747,7 +828,7 @@ $('#ruler').onpointerdown=e=>{
 // [ไอคอน, ป้ายแนวตั้ง, ป้ายแนวนอน, คำสั่ง, แสดงเฉพาะ]
 const NAV=[['back','','',()=>goHome(),'ls'],['media','Media','Media',()=>toggleMode('media')],['cut','Edit','Cut',()=>toggleMode('cut')],
  ['color','Color','',()=>openStudio('color'),'pt'],['text','','Text',()=>toggleMode('text'),'ls'],['audio','Audio','Audio',()=>openStudio('audio')],
- ['export','Export','',()=>openStudio('export'),'pt'],['more','','More',()=>toggleMode('more'),'ls']];
+ ['smart','Smart','Smart',()=>toggleMode('smart')],['export','Export','',()=>openStudio('export'),'pt'],['more','','More',()=>toggleMode('more'),'ls']];
 function nav(){
  const n=$('#nav');n.textContent='';
  for(const [id,pt,ls,fn,only] of NAV){const b=el('button',(open&&mode===id?'on ':'')+(only||''));b.dataset.id=id;b.setAttribute('aria-expanded',open&&mode===id)
@@ -787,13 +868,14 @@ const speed=(p,c)=>range(p,c,'ความเร็ว','speed',.25,4,.25,{unit:
 function panel(){
  if(!P||studio)return;
  const tabs=$('#itabs'),p=$('#ibody'),top=p.scrollTop;tabs.textContent='';p.textContent='';sync_rows=[];
- const names={media:['คลังไฟล์'],cut:['Transform','Crop','Speed'],text:['Text','Transform'],more:['เครื่องมือ','Effects','Animation']}[mode];
+ const names={media:['คลังไฟล์'],cut:['Transform','Crop','Speed'],text:['Text','Transform'],more:['เครื่องมือ','Effects','Animation'],smart:['โหมดอัจฉริยะ']}[mode];
  names.forEach((t,i)=>{const b=el('button',i===sub?'on':'',t);b.onclick=()=>{sub=i;panel()};tabs.append(b)});
  const x=el('button','x');x.innerHTML=svg('check');x.title='พับเก็บ';x.onclick=()=>setOpen(false);tabs.append(x);
  const c=selected();
  if(mode==='media')return mediaPanel(p);
+ if(mode==='smart')return smartPanel(p);
  if(mode==='text')if(sub===0)actions(p,[['＋ เพิ่มข้อความ',addText,'primary']]);
- if(mode==='more'&&sub===0)return actions(p,[['Color Grading',()=>openStudio('color'),'primary'],['Audio Mixer',()=>openStudio('audio')],['Export',()=>openStudio('export')],['ตั้งค่าโปรเจกต์',settings],['เพิ่มพื้นสี',addColor]]);
+ if(mode==='more'&&sub===0)return actions(p,[['โหมดอัจฉริยะ (ตัดคลิป TikTok)',()=>setMode('smart'),'primary'],['Color Grading',()=>openStudio('color')],['Audio Mixer',()=>openStudio('audio')],['Export',()=>openStudio('export')],['ตั้งค่าโปรเจกต์',settings],['เพิ่มพื้นสี',addColor]]);
  if(!c)return p.append(el('p','hint','แตะคลิปในไทม์ไลน์เพื่อปรับแต่ง'));
  if(locked(c))return p.append(el('p','hint','แทร็กนี้ถูกล็อกอยู่ กดรูปกุญแจเพื่อปลดล็อก'));
  const timed=c.type==='video'||c.type==='audio',visual=c.type!=='audio';
@@ -1101,8 +1183,8 @@ const DO={
  undo(){restore(hi-1)},redo(){restore(hi+1)},
  split(){const c=selected();if(!c||locked(c))return;
   if(T<=c.start+.05||T>=c.start+c.dur-.05)return alert('เลื่อนเส้นเวลามาไว้กลางคลิปที่เลือกก่อนตัด');
-  const left=T-c.start,b={...structuredClone(c),id:uid(),start:T,dur:c.dur-left,in:c.in+left*c.speed,fadeIn:0,anim:'none'};
-  shiftKf(b,left);c.dur=left;c.fadeOut=0;clips.push(b);sel=b.id;commit();render()},
+  const left=T-c.start,sm0=c.smart?structuredClone(c.smart):null,b={...structuredClone(c),id:uid(),start:T,dur:c.dur-left,in:c.in+left*c.speed,fadeIn:0,anim:'none'};
+  shiftKf(b,left);if(sm0){c.smart=sm0.filter(q=>q.t<left);b.smart=smartShift(sm0,left)}c.dur=left;c.fadeOut=0;clips.push(b);sel=b.id;commit();render()},
  dup(){const c=selected();if(c&&!locked(c))place({...structuredClone(c),id:uid()},c.start+c.dur)},
  del(){const c=selected();if(!c||locked(c))return;els.get(c.id)?.el.pause?.();clips=clips.filter(k=>k!==c);sel=null;seek(T);commit();render()},
  zin(){pps=Math.min(200,pps*1.5);render();follow()},
@@ -1111,6 +1193,7 @@ const DO={
 document.querySelectorAll('[data-do]').forEach(b=>b.onclick=()=>DO[b.dataset.do]());
 $('#full').onclick=fullscreen;
 cv.onpointerdown=e=>{
+ if(smartClip()&&smartEdit(smartClip(),true))return smartPointer(e);
  const c=selected();if(studio||!c||c.type==='audio'||locked(c))return;
  stop();cv.setPointerCapture(e.pointerId);const b=cv.getBoundingClientRect(),x=e.clientX,y=e.clientY,ox=val(c,'x'),oy=val(c,'y');let moved=false;
  cv.onpointermove=ev=>{if(Math.hypot(ev.clientX-x,ev.clientY-y)<4&&!moved)return;moved=true;setProp(c,'x',Math.round(ox+(ev.clientX-x)/b.width*100));setProp(c,'y',Math.round(oy+(ev.clientY-y)/b.height*100));live()};
