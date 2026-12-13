@@ -746,12 +746,27 @@ function smartOverlay(c,box,W,H,u){
 }
 let smartTarget=1;
 function smartActive(c){const a=c.smart||[];return a[Math.max(smartIdx(c),0)]}
-function setSmart(c,x,y){
+// ตัดที่ playhead: สร้างจุดใหม่ (คัดลอกค่าช่วงเดิม) ถ้ายังไม่มีจุดตรงนี้ แล้วคืนจุดนั้น
+function smartCut(c){
  const p=T-c.start;c.smart=c.smart||[];const first=!c.smart.length&&p>.15;
  let pt=c.smart.find(q=>Math.abs(q.t-p)<.15);
- if(!pt){const a=smartAt(c,T);pt={t:+p.toFixed(2),x:a?a.x:.5,y:a?a.y:.5,s:a?a.s:smartSize,lay:a?a.lay:'one',x2:a?a.x2:.5,y2:a?a.y2:.5,s2:a?a.s2:smartSize};c.smart.push(pt);c.smart.sort((a,b)=>a.t-b.t)}
+ if(!pt){const a=smartAt(c,T);pt={t:+p.toFixed(2),x:a?a.x:.5,y:a?a.y:.5,s:a?a.s:smartSize,lay:a?a.lay:'one',x2:a?a.x2:.5,y2:a?a.y2:.5,s2:a?a.s2:smartSize};
+  if(first)c.smart.push({...pt,t:0});c.smart.push(pt);c.smart.sort((a,b)=>a.t-b.t)}
+ return pt;
+}
+function setSmart(c,x,y){
+ const first=!c.smart?.length&&T-c.start>.15,pt=smartCut(c);
  if(smartTarget===2&&(pt.lay||'one')!=='one'){pt.x2=x;pt.y2=y}else{pt.x=x;pt.y=y}
- if(first)c.smart.unshift({...pt,t:0});
+ if(first){const z=c.smart.find(q=>q.t===0);if(z){z.x=pt.x;z.y=pt.y;z.x2=pt.x2;z.y2=pt.y2}}
+}
+// mark ใกล้สุด: ถ้า t ใกล้หัวคลิปให้เป็นจุดเริ่ม ถ้าใกล้ท้ายให้เป็นจุดจบ
+function markNearest(c,t){
+ if(locked(c))return;
+ if(t<=c.start+.1||t>=c.start+c.dur-.1)return toast('เลือกจุดที่อยู่กลางคลิป');
+ const head=t-c.start<c.start+c.dur-t,d=t-c.start;
+ if(head){const timed=c.type==='video'||c.type==='audio';if(timed)c.in+=d*c.speed;c.dur-=d;shiftKf(c,d);if(c.smart)c.smart=smartShift(c.smart,d);seek(c.start)}
+ else{c.dur=t-c.start;seek(Math.max(c.start,t-.05))}
+ commit();render();toast((head?'ตั้งจุดเริ่มต้นที่ ':'ตั้งจุดสุดท้ายที่ ')+tc(t).slice(3));
 }
 function smartPointer(e){
  const c=smartClip();if(!c)return;stop();
@@ -770,18 +785,19 @@ function smartPanel(p){
  if(locked(c))return p.append(el('p','hint','แทร็กนี้ถูกล็อกอยู่'));
  const row=(label,list,cur,fn)=>{p.append(el('div','hint',label));const w=el('div','chips');for(const [v,t] of list){const b=el('button',v===cur?'on':'',t);b.onclick=()=>fn(v);w.append(b)}p.append(w)};
  const onClip=()=>T>=c.start&&T<c.start+c.dur;
- const ensure=()=>{if(smartActive(c))return true;if(!onClip()){toast('เลื่อนเส้นเวลามาไว้บนคลิปก่อน');return false}setSmart(c,.5,.5);return true};
+ const here=()=>{if(!onClip()){toast('เลื่อนเส้นเวลามาไว้บนคลิปก่อน');return null}return smartCut(c)};
  row('มุมมอง',[['edit','แก้ไข (เห็นทั้งภาพ)'],['result','ดูผลลัพธ์']],smartView,v=>{smartView=v;panel()});
  row('สัดส่วนคลิป (เลือกเองทุกครั้ง)',Object.keys(BASE).map(k=>[k,k]),ratio,v=>{setRatio(v);commit();panel()});
  const a0=smartActive(c),lay=a0?.lay||'one';
- row('เลย์เอาต์ของช่วงนี้',[['one','เต็มจอ'],['v2','แบ่งบน-ล่าง'],['h2','แบ่งซ้าย-ขวา'],['pip','ภาพซ้อนมุม']],lay,v=>{if(!ensure())return;const a=smartActive(c);a.lay=v;if(v==='one')smartTarget=1;commit();render()});
+ row('เลย์เอาต์ ตั้งแต่ playhead ไปจนจบคลิป',[['one','เต็มจอ'],['v2','แบ่งบน-ล่าง'],['h2','แบ่งซ้าย-ขวา'],['pip','ภาพซ้อนมุม']],lay,v=>{const a=here();if(!a)return;for(const q of c.smart)if(q.t>=a.t-1e-6)q.lay=v;if(v==='one')smartTarget=1;commit();render()});
  if(lay!=='one')row('แตะบนภาพเพื่อกำหนดช็อตไหน',[[1,lay==='v2'?'ช็อต 1 (บน)':lay==='h2'?'ช็อต 1 (ซ้าย)':'ช็อต 1 (หลัก)'],[2,lay==='v2'?'ช็อต 2 (ล่าง)':lay==='h2'?'ช็อต 2 (ขวา)':'ช็อต 2 (ซ้อน)']],smartTarget,v=>{smartTarget=v;panel();if(!playing)draw()});
- row('การเปลี่ยนมาที่ช่วงนี้',[['cut','ตัดทันที'],['pan','เลื่อนนุ่ม'],['glide','ไล่ตามต่อเนื่อง']],a0?smartMv(c,a0):'cut',v=>{if(!ensure())return;smartActive(c).mv=v;commit();render()});
+ row('การเปลี่ยนมาที่ช่วงนี้',[['cut','ตัดทันที'],['pan','เลื่อนนุ่ม'],['glide','ไล่ตามต่อเนื่อง']],a0?smartMv(c,a0):'cut',v=>{const a=here();if(!a)return;a.mv=v;commit();render()});
  const two=()=>smartTarget===2&&(smartActive(c)?.lay||'one')!=='one';
- range(p,c,'ขนาดกรอบ','_',10,100,1,{unit:'%',get:()=>{const a=smartActive(c);return Math.round((a?(two()?a.s2??a.s:a.s):smartSize)*100)},set:v=>{smartSize=v/100;const a=smartActive(c);if(a){if(two())a.s2=v/100;else a.s=v/100}}});
+ range(p,c,'ขนาดกรอบ','_',10,100,1,{unit:'%',get:()=>{const a=smartActive(c);return Math.round((a?(two()?a.s2??a.s:a.s):smartSize)*100)},set:v=>{smartSize=v/100;const a=onClip()?smartCut(c):smartActive(c);if(a){if(two())a.s2=v/100;else a.s=v/100}}});
  actions(p,[['✂ ตัดช่วงที่ playhead',()=>{if(!onClip())return toast('เลื่อนเส้นเวลามาไว้บนคลิปก่อน');const a=smartAt(c,T);setSmart(c,a?a.x:.5,a?a.y:.5);commit();render()},'primary'],
   ['ลบช่วงนี้',()=>{const i=smartIdx(c);if(i<0&&!c.smart?.length)return;const k=Math.max(i,0);c.smart.splice(k,1);if(k===0&&c.smart.length)c.smart[0].t=0;commit();render()}],
-  ['ล้างทั้งหมด',()=>{c.smart=[];commit();render()}]]);
+  ['ล้างทั้งหมด',()=>{c.smart=[];commit();render()}],['📍 Mark เริ่ม/จบ ใกล้สุด',()=>markNearest(c,T)]]);
+ p.append(el('p','hint','เคล็ดลับ: แตะคลิปอื่นในไทม์ไลน์ตรงตำแหน่งที่ต้องการ แอปจะ mark ตรงนั้นเป็นจุดเริ่มต้นหรือจุดสุดท้ายของคลิปนั้น (เลือกด้านที่ใกล้ที่สุด) ย้อนกลับได้'));
  row('ซูมไทม์ไลน์ / เดินทีละเฟรม',[],0,()=>{});
  range(p,c,'ซูม','_',0,100,1,{get:()=>Math.round(Math.log(pps/2)/Math.log(750)*100),set:v=>zoomAt(2*Math.pow(750,v/100)),show:()=>Math.round(pps)+' px/s'});
  actions(p,[['◀ 1 เฟรม',()=>{stop();seek(T-1/30);follow();panel()}],['1 เฟรม ▶',()=>{stop();seek(T+1/30);follow();panel()}],['ซูมเข้า',()=>DO.zin()],['ซูมออก',()=>DO.zout()],['พอดีจอ',fit]]);
@@ -854,7 +870,7 @@ function render(np){
    if(!f.lock)d.append(el('em','l'),el('em','r'));
    position(d,c);
    d.onpointerdown=e=>drag(e,c,d);
-   d.onclick=()=>{if(sel!==c.id){select(c)}};
+   d.onclick=ev=>{if(sel!==c.id){const was=mode==='smart'&&clips.find(k=>k.id===sel)?.type==='video',t=(ev.clientX-d.parentNode.getBoundingClientRect().left)/pps;select(c);if(was&&c.type==='video')markNearest(c,t)}};
    lane.append(d);
   }
   tr.append(name,lane);box.append(tr);
@@ -862,13 +878,13 @@ function render(np){
  smartRow(box);
  if(!np)panel();toolState();head();
 }
-function select(c){sel=c.id;const m=c.type==='text'?'text':'cut';if(mode!==m){mode=m;sub=0;nav()}render()}
+function select(c){sel=c.id;const m=c.type==='text'?'text':(mode==='smart'&&c.type==='video'?'smart':'cut');if(mode!==m){mode=m;sub=0;nav()}render()}
 function position(d,c){d.style.left=c.start*pps+'px';d.style.width=Math.max(c.dur*pps,16)+'px'}
 function drag(e,c,d){
  const mouse=e.pointerType==='mouse';
  if(locked(c))return;
  const edge=e.target.tagName==='EM';
- if(sel!==c.id){if(!mouse)return;select(c);d=$(`.clip[data-id="${c.id}"]`)}
+ if(sel!==c.id){if(!mouse||(mode==='smart'&&c.type==='video'))return;select(c);d=$(`.clip[data-id="${c.id}"]`)}
  e.preventDefault();d.setPointerCapture(e.pointerId);
  const how=edge?e.target.className:'move';let armed=mouse||how!=='move';const x0=e.clientX,o={...c},kf0=JSON.stringify(c.kf),sm0=JSON.stringify(c.smart||[]);let moved=false,target=c.track;
  const same=clips.filter(k=>k.track===c.track&&k.id!==c.id);
