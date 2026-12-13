@@ -621,7 +621,7 @@ function tone(c){
  return `url(#${id}) `;
 }
 function draw(){
- smartFrame=null;
+ smartFrame=null;smartBoxes=null;
  const W=cv.width,H=cv.height,u=Math.min(W,H)/720;
  ctx.setTransform(1,0,0,1,0,0);ctx.filter='none';ctx.globalAlpha=1;ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
  for(const tr of ['V','O','T'])for(const c of clips){
@@ -682,7 +682,7 @@ function follow(){const s=$('#scroll'),x=NW+T*pps;if(x>s.scrollLeft+s.clientWidt
 
 
 /* ---------- โหมดอัจฉริยะ (ตามจุดโฟกัส) ---------- */
-let smartView='edit',smartFrame=null,smartSize=.7;
+let smartView='edit',smartFrame=null,smartBoxes=null,smartSize=.7;
 const SM_PAN=.45;
 const smartClip=()=>{const c=selected();return c&&c.type==='video'?c:null};
 function smartEdit(c,any){return mode==='smart'&&open&&smartView==='edit'&&!studio&&!rec&&c.id===sel&&c.type==='video'&&(any||(T>=c.start&&T<c.start+c.dur))}
@@ -699,7 +699,7 @@ function smartAt(c,t=T){
  return cur;
 }
 function smartBoxN(pt,S,A){
- let h=clamp(pt.s,.1,1),w=h*A/S;if(w>1){w=1;h=S/A}
+ let h=clamp(pt.s,.03,1),w=h*A/S;if(w>1){w=1;h=S/A}
  const cx=clamp(pt.x,w/2,1-w/2),cy=clamp(pt.y,h/2,1-h/2);
  return {x:cx-w/2,y:cy-h/2,w,h};
 }
@@ -740,6 +740,7 @@ function smartOverlay(c,box,W,H,u){
   const tag=(regs.length>1?`ช็อต ${i+1}`:'จุด '+(Math.max(idx,0)+1)),tw=ctx.measureText(tag).width+14*u,ty=Math.max(fy,ry-24*u);
   ctx.fillStyle=col;ctx.fillRect(rx,ty,tw,24*u);ctx.fillStyle='#04121f';ctx.textAlign='left';ctx.fillText(tag,rx+7*u,ty+4*u);
  });
+ smartBoxes=R;
  ctx.fillStyle='#ffd84d';
  (c.smart||[]).forEach(q=>{ctx.beginPath();ctx.arc(fx+clamp(q.x,0,1)*fw,fy+clamp(q.y,0,1)*fh,3*u+1.5,0,7);ctx.fill()});
  ctx.restore();
@@ -768,19 +769,67 @@ function markNearest(c,t){
  else{c.dur=t-c.start;seek(Math.max(c.start,t-.05))}
  commit();render();toast((head?'ตั้งจุดเริ่มต้นที่ ':'ตั้งจุดสุดท้ายที่ ')+tc(t).slice(3));
 }
+// แตะ/ลากบนภาพ = ย้ายกรอบ · ลากขอบ-มุม หรือ จีบสองนิ้ว = ย่อ/ขยายกรอบ
+const smPtr=new Map();let smSt=null;
+const smXY=ev=>{const r=cv.getBoundingClientRect();return {x:(ev.clientX-r.left)*cv.width/r.width,y:(ev.clientY-r.top)*cv.height/r.height,k:cv.width/r.width}};
+function smartHit(m,t){ // คืน {i,ex,ey} ถ้าอยู่ใกล้ขอบ/มุมของกรอบ
+ if(!smartBoxes)return null;
+ for(let i=smartBoxes.length-1;i>=0;i--){
+  const [rx,ry,rw,rh]=smartBoxes[i],tol=Math.min((t?22:12)*m.k,Math.min(rw,rh)*.3);
+  if(m.x<rx-tol||m.x>rx+rw+tol||m.y<ry-tol||m.y>ry+rh+tol)continue;
+  const l=Math.abs(m.x-rx)<=tol,r=Math.abs(m.x-rx-rw)<=tol,tp=Math.abs(m.y-ry)<=tol,b=Math.abs(m.y-ry-rh)<=tol;
+  if(l||r||tp||b)return {i,ex:l?-1:r?1:0,ey:tp?-1:b?1:0};
+ }
+ return null;
+}
+const smKey=(pt,i)=>(i===1&&(pt.lay||'one')!=='one')?'s2':'s';
 function smartPointer(e){
  const c=smartClip();if(!c)return;stop();
  if(T<c.start||T>=c.start+c.dur){toast('เลื่อนเส้นเวลามาไว้บนคลิปวิดีโอก่อน');return}
  if(!smartFrame)return;
  cv.setPointerCapture(e.pointerId);
- const set=ev=>{const r=cv.getBoundingClientRect(),F=smartFrame;if(!F)return;
-  setSmart(c,clamp(((ev.clientX-r.left)*cv.width/r.width-F.fx)/F.fw,0,1),clamp(((ev.clientY-r.top)*cv.height/r.height-F.fy)/F.fh,0,1))};
- set(e);cv.onpointermove=set;
- cv.onpointerup=cv.onpointercancel=()=>{cv.onpointermove=null;commit();render()};
+ smPtr.set(e.pointerId,smXY(e));
+ if(smPtr.size>=2){ // จีบนิ้ว
+  const [a,b]=[...smPtr.values()],pt=smartCut(c),k=smKey(pt,smartTarget-1);
+  smSt={m:'pinch',pt,k,d:Math.hypot(a.x-b.x,a.y-b.y)||1,s0:pt[k]??pt.s};return;
+ }
+ const m=smXY(e),h=smartHit(m,e.pointerType!=='mouse');
+ if(h){
+  smartTarget=h.i+1;const pt=smartCut(c),k=smKey(pt,h.i),R=smartBoxes[h.i];
+  smSt={m:'size',pt,k,h,s0:pt[k]??pt.s,cx:R[0]+R[2]/2,cy:R[1]+R[3]/2,w0:R[2],h0:R[3]};
+ }else{smSt={m:'move'};setSmart(c,clamp((m.x-smartFrame.fx)/smartFrame.fw,0,1),clamp((m.y-smartFrame.fy)/smartFrame.fh,0,1))}
+ draw();
+ cv.onpointermove=ev=>{
+  if(!smPtr.has(ev.pointerId))return;const m=smXY(ev);smPtr.set(ev.pointerId,m);
+  if(!smSt||!smartFrame)return;
+  if(smSt.m==='pinch'&&smPtr.size>=2){const [a,b]=[...smPtr.values()];smSt.pt[smSt.k]=clamp(smSt.s0*Math.hypot(a.x-b.x,a.y-b.y)/smSt.d,.03,1)}
+  else if(smSt.m==='size'){const h=smSt.h,kx=Math.abs(m.x-smSt.cx)*2/smSt.w0,ky=Math.abs(m.y-smSt.cy)*2/smSt.h0;
+   const f=h.ex&&h.ey?Math.max(kx,ky):h.ex?kx:ky;smSt.pt[smSt.k]=clamp(smSt.s0*f,.03,1)}
+  else if(smSt.m==='move'&&smPtr.size===1)setSmart(c,clamp((m.x-smartFrame.fx)/smartFrame.fw,0,1),clamp((m.y-smartFrame.fy)/smartFrame.fh,0,1));
+  draw();
+ };
+ cv.onpointerup=cv.onpointercancel=ev=>{
+  smPtr.delete(ev.pointerId);
+  if(smPtr.size===0){cv.onpointermove=null;cv.onpointerup=cv.onpointercancel=null;smSt=null;commit();render()}
+  else if(smSt)smSt={m:'none'}; // ยกนิ้วเดียวหลังจีบ: ไม่ให้กรอบกระโดด
+ };
 }
+// เมาส์: เปลี่ยนเคอร์เซอร์ตรงขอบกรอบ + ล้อเมาส์ย่อ/ขยาย
+cv.addEventListener('pointermove',e=>{
+ if(e.pointerType!=='mouse'||e.buttons)return;const c=smartClip();
+ if(!c||!smartEdit(c)){cv.style.cursor='';return}
+ const h=smartHit(smXY(e),false);
+ cv.style.cursor=!h?'crosshair':h.ex&&h.ey?(h.ex*h.ey>0?'nwse-resize':'nesw-resize'):h.ex?'ew-resize':'ns-resize';
+});
+let smWheelT=0;
+cv.addEventListener('wheel',e=>{
+ const c=smartClip();if(!c||!smartEdit(c))return;e.preventDefault();
+ const pt=smartCut(c),k=smKey(pt,smartTarget-1);pt[k]=clamp((pt[k]??pt.s)*(e.deltaY<0?1.06:1/1.06),.03,1);draw();
+ clearTimeout(smWheelT);smWheelT=setTimeout(()=>{commit();render()},350);
+},{passive:false});
 function smartPanel(p){
  const c=smartClip();
- p.append(el('p','hint','เลื่อนเส้นเวลาไปตรงที่ต้องการ แล้วแตะคนหรือจุดบนภาพ กรอบจะย้ายไปจับตรงนั้นตั้งแต่เวลานั้นเป็นต้นไป แตะอีกจุดที่เวลาถัดไปเพื่อสลับ'));
+ p.append(el('p','hint','เลื่อนเส้นเวลาไปตรงที่ต้องการ แล้วแตะคนหรือจุดบนภาพ กรอบจะย้ายไปจับตรงนั้นตั้งแต่เวลานั้นเป็นต้นไป · ย่อ/ขยายกรอบ: จีบ-ถ่างสองนิ้วบนภาพ หรือลากขอบ/มุมกรอบ (คอมใช้ล้อเมาส์ได้)'));
  if(!c){actions(p,[['เลือกวิดีโอแรกในไทม์ไลน์',()=>{const v=clips.find(k=>k.type==='video');if(!v)return alert('ยังไม่มีวิดีโอ ไปเพิ่มจากคลังไฟล์ก่อน');sel=v.id;seek(v.start);render()},'primary']]);return}
  if(locked(c))return p.append(el('p','hint','แทร็กนี้ถูกล็อกอยู่'));
  const row=(label,list,cur,fn)=>{p.append(el('div','hint',label));const w=el('div','chips');for(const [v,t] of list){const b=el('button',v===cur?'on':'',t);b.onclick=()=>fn(v);w.append(b)}p.append(w)};
@@ -793,7 +842,7 @@ function smartPanel(p){
  if(lay!=='one')row('แตะบนภาพเพื่อกำหนดช็อตไหน',[[1,lay==='v2'?'ช็อต 1 (บน)':lay==='h2'?'ช็อต 1 (ซ้าย)':'ช็อต 1 (หลัก)'],[2,lay==='v2'?'ช็อต 2 (ล่าง)':lay==='h2'?'ช็อต 2 (ขวา)':'ช็อต 2 (ซ้อน)']],smartTarget,v=>{smartTarget=v;panel();if(!playing)draw()});
  row('การเปลี่ยนมาที่ช่วงนี้',[['cut','ตัดทันที'],['pan','เลื่อนนุ่ม'],['glide','ไล่ตามต่อเนื่อง']],a0?smartMv(c,a0):'cut',v=>{const a=here();if(!a)return;a.mv=v;commit();render()});
  const two=()=>smartTarget===2&&(smartActive(c)?.lay||'one')!=='one';
- range(p,c,'ขนาดกรอบ','_',10,100,1,{unit:'%',get:()=>{const a=smartActive(c);return Math.round((a?(two()?a.s2??a.s:a.s):smartSize)*100)},set:v=>{smartSize=v/100;const a=onClip()?smartCut(c):smartActive(c);if(a){if(two())a.s2=v/100;else a.s=v/100}}});
+ range(p,c,'ขนาดกรอบ','_',3,100,1,{unit:'%',get:()=>{const a=smartActive(c);return Math.round((a?(two()?a.s2??a.s:a.s):smartSize)*100)},set:v=>{smartSize=v/100;const a=onClip()?smartCut(c):smartActive(c);if(a){if(two())a.s2=v/100;else a.s=v/100}}});
  actions(p,[['✂ ตัดช่วงที่ playhead',()=>{if(!onClip())return toast('เลื่อนเส้นเวลามาไว้บนคลิปก่อน');const a=smartAt(c,T);setSmart(c,a?a.x:.5,a?a.y:.5);commit();render()},'primary'],
   ['ลบช่วงนี้',()=>{const i=smartIdx(c);if(i<0&&!c.smart?.length)return;const k=Math.max(i,0);c.smart.splice(k,1);if(k===0&&c.smart.length)c.smart[0].t=0;commit();render()}],
   ['ล้างทั้งหมด',()=>{c.smart=[];commit();render()}],['📍 Mark เริ่ม/จบ ใกล้สุด',()=>markNearest(c,T)]]);
